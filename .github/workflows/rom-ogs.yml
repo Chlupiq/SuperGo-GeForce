@@ -1,0 +1,51 @@
+name: ROM GeForce NOW pro ODROID-GO Super
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SYSTEM: "20261126"        # vydani lcdyk0517/arkos4clone
+  KLIENT: v0.1.1-beta1      # vydani OpenCloudGaming/OpenNOW-4Handhelds
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  rom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nastroje a volne misto
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler xz-utils unzip p7zip-full btrfs-progs
+          df -h .
+      - name: Klient GeForce NOW
+        run: |
+          gh release download "$KLIENT" -R OpenCloudGaming/OpenNOW-4Handhelds -p '*.zip' -D klient ||
+            { echo "::error::Vydani $KLIENT nema hotovy ZIP klienta"; exit 1; }
+          ls -l klient
+          [ "$(ls klient/*.zip | wc -l)" -eq 1 ] || { echo "::error::Cekal jsem jeden ZIP klienta"; exit 1; }
+          mv klient/*.zip klient.zip
+      - name: System dArkOS4Clone
+        run: |
+          gh release download "$SYSTEM" -R lcdyk0517/arkos4clone -p "dArkOS4Clone-$SYSTEM.img.xz*" -D system
+          ls -l system
+          if ls system/*.7z.001 >/dev/null 2>&1; then
+            7z x system/*.7z.001 -osystem -y
+            rm -f system/*.7z.*
+          fi
+          mv system/*.img.xz system.img.xz
+      - name: Slozeni ROMu
+        run: |
+          sudo bash postav-rom.sh system.img.xz klient.zip OGS-GeForceNOW.img
+          rm -f system.img.xz
+          sudo chmod 644 OGS-GeForceNOW.img
+          sha256sum OGS-GeForceNOW.img
+      - name: Hotovy ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: OGS-GeForceNOW
+          path: OGS-GeForceNOW.img
+          compression-level: 6
+          retention-days: 7
+          if-no-files-found: error
