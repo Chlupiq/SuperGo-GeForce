@@ -62,24 +62,29 @@ part 1 "$MNT/boot"
 part 2 "$MNT/root"
 B=$MNT/boot; R=$MNT/root
 
-[ -f "$B/consoles/dtb/$KERNEL/$DTB" ] || die "obraz neobsahuje $DTB pro kernel $KERNEL. Pouzij dArkOS4Clone 20261124 nebo novejsi"
-[ -f "$B/consoles/kernel/$KERNEL/Image" ] || die "obraz neobsahuje kernel $KERNEL"
-[ -f "$B/consoles/conf/rgb10max1/extlinux.conf" ] || die "obraz neobsahuje zavadec pro RGB10 Max"
+# Zavadec ma dve podoby: novejsi vydani pouzivaji extlinux, starsi (vcetne 20261126) boot.ini.
+if [ -f "$B/consoles/dtb/$KERNEL/$DTB" ]; then
+  LAYOUT=extlinux
+  T="$B/consoles/dtb/$KERNEL/$DTB"; IMG="$B/consoles/kernel/$KERNEL/Image"; CONF="$B/consoles/conf/rgb10max1/extlinux.conf"
+elif [ -f "$B/consoles/rgb10max1/$DTB" ]; then
+  LAYOUT=bootini
+  T="$B/consoles/rgb10max1/$DTB"; IMG="$B/consoles/kernel/original/Image"; CONF="$B/consoles/rgb10max1/boot.ini"
+else
+  die "obraz neobsahuje $DTB. Pouzij dArkOS4Clone 20261126 nebo novejsi"
+fi
+[ -f "$IMG" ] || die "obraz neobsahuje kernel 4.4"
+[ -f "$CONF" ] || die "obraz neobsahuje zavadec pro RGB10 Max"
+[ -f "$B/uInitrd" ] || die "obraz neobsahuje uInitrd"
 [ -d "$R/opt/system" ] && [ -f "$R/etc/systemd/system/emulationstation.service" ] || die "nenasel jsem system dArkOS"
 [ -e "$R/lib/ld-linux-aarch64.so.1" ] || [ -e "$R/usr/lib/ld-linux-aarch64.so.1" ] || die "system neni ARM64"
 # ArkOS ma glibc 2.30, klient potrebuje 2.36.
 grep -aq 'GLIBC_2\.36' "$R/usr/lib/aarch64-linux-gnu/libc.so.6" ||
   die "system ma prilis starou glibc. Stahni variantu dArkOS4Clone, ne ArkOS4Clone"
 
-info "zavadec, kernel $KERNEL a device tree pro OGS"
-mkdir -p "$B/extlinux"
-sed -E "s|^([[:space:]]*FDT[[:space:]]+).*|\1/consoles/dtb/$KERNEL/$DTB|" \
-  "$B/consoles/conf/rgb10max1/extlinux.conf" > "$B/extlinux/extlinux.conf"
-grep -q "/consoles/dtb/$KERNEL/$DTB" "$B/extlinux/extlinux.conf" || die "extlinux.conf ma neznamy format"
-cp "$B/consoles/kernel/$KERNEL/Image" "$B/Image"
-
+info "zavadec ($LAYOUT), kernel 4.4 a device tree pro OGS"
+cp "$IMG" "$B/Image"
 # OGS ma Select/Start na gpio3 PB1/PB4 (viz rk3326-odroid-go3.dts), RGB10 Max je ma prohozene s F/F2.
-T="$B/consoles/dtb/$KERNEL/$DTB"; J=/odroidgo3-joypad
+J=/odroidgo3-joypad
 key() { # uzel, stitek, ktery v nem musi byt, novy kod
   local label; label=$(fdtget "$T" "$J/$1" label) || die "v DTB chybi tlacitko $1"
   [ "$label" = "$2" ] || die "tlacitko $1 je '$label', cekal jsem '$2'"
@@ -89,6 +94,16 @@ key sw13 "GPIO BTN_F"  2c0   # cerne vlevo od displeje  -> Select
 key sw14 "GPIO BTN_F2" 2c1   # cerne vpravo od displeje -> Start
 key sw19 "BTN_SELECT"  2c4   # dole vlevo -> F (hotkey)
 key sw22 "BTN_START"   2c5   # dole vlevo -> F2
+
+if [ "$LAYOUT" = extlinux ]; then
+  mkdir -p "$B/extlinux"
+  sed -E "s|^([[:space:]]*FDT[[:space:]]+).*|\\1/consoles/dtb/$KERNEL/$DTB|" "$CONF" > "$B/extlinux/extlinux.conf"
+  grep -q "/consoles/dtb/$KERNEL/$DTB" "$B/extlinux/extlinux.conf" || die "extlinux.conf ma neznamy format"
+else
+  grep -q "$DTB" "$CONF" || die "boot.ini ma neznamy format"
+  cp "$CONF" "$B/boot.ini"
+  cp "$T" "$B/$DTB"
+fi
 
 info "klient GeForce NOW"
 UIDGID=$(stat -c %u:%g "$R/home/ark")
